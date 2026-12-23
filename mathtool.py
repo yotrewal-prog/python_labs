@@ -1,147 +1,152 @@
-"""
-mathtool.py — решение уравнений вида A*x^2 + B*x + C = 0.
+"""mathtool.py — точка входа приложения mathtool.
 
-Использование:
-    python mathtool.py                          вывод справки
-    python mathtool.py --help                   вывод справки
-    python mathtool.py solve                    ввод коэффициентов с клавиатуры
-    python mathtool.py solve -a 1 -b -3 -c 2     решение с заданными коэффициентами
+Команды:
+    python mathtool.py solve -a 1 -b -3 -c 2      решение уравнения
+    python mathtool.py stats --input numbers.txt  показатели последовательности
+    python mathtool.py series --func sqplus --eps 0.0001
+    python mathtool.py integrate --func ratio --from 0 --to 20 --steps 1000
+
+Ввод-вывод сосредоточен здесь: расчётные модули пакета calc ничего не
+печатают и не запрашивают ввод, а возвращают результат значением.
 """
 
 import sys
-import math
 
-# Предельное по модулю значение коэффициента
-MAX_VALUE = 10000
-
-HELP_TEXT = (
-    "mathtool — решение уравнений вида A*x^2 + B*x + C = 0\n"
-    "\n"
-    "Использование:\n"
-    "    python mathtool.py                          вывод справки\n"
-    "    python mathtool.py --help                    вывод справки\n"
-    "    python mathtool.py solve                     ввод коэффициентов с клавиатуры\n"
-    "    python mathtool.py solve -a 1 -b -3 -c 2      решение с заданными коэффициентами\n"
-    "\n"
-    "Коэффициенты A, B, C — целые числа, по модулю не превышающие 10000."
-)
-
+from calc import equation, integration, series, stats
+from cli import build_parser
 
 def print_error(message):
-    """Вывод сообщения об ошибке в поток ошибок."""
     print(message, file=sys.stderr)
 
-
 def read_coefficients_from_keyboard():
-    """Запрашивает коэффициенты A, B, C у пользователя с клавиатуры.
-    Возвращает кортеж строк (a_str, b_str, c_str)."""
-    a_str = input("Введите A: ")
-    b_str = input("Введите B: ")
-    c_str = input("Введите C: ")
-    return a_str, b_str, c_str
+    coefficients = {}
+    for name in ("A", "B", "C"):
+        text = input(f"Введите {name}: ")
+        try:
+            coefficients[name] = int(text)
+        except ValueError:
+            raise ValueError("коэффициент не является целым числом") from None
+    return coefficients
 
 
-def parse_arguments(argv):
-    """Разбор параметров командной строки.
-    Возвращает кортеж строк (a_str, b_str, c_str) с исходными данными,
-    либо завершает работу приложения при ошибке / запросе справки."""
-
-    # Параметров нет или запрошена справка
-    if len(argv) == 0 or argv[0] == "--help":
-        print(HELP_TEXT)
-        sys.exit(0)
-
-    # Первая команда должна быть "solve"
-    if argv[0] != "solve":
-        print_error(f"ОШИБКА: неизвестная команда \"{argv[0]}\"")
-        sys.exit(1)
-
-    # Только "solve" — коэффициенты вводятся с клавиатуры
-    if len(argv) == 1:
+def get_coefficients(args):
+    coefficients = {"A": args.a, "B": args.b, "C": args.c}
+    if all(value is None for value in coefficients.values()):
         return read_coefficients_from_keyboard()
-
-    # "solve -a .. -b .. -c .." — коэффициенты заданы параметрами
-    if len(argv) == 7:
-        if argv[1] != "-a" or argv[3] != "-b" or argv[5] != "-c":
-            print_error("ОШИБКА: неизвестный параметр")
-            sys.exit(1)
-        return argv[2], argv[4], argv[6]
-
-    # Любой другой набор параметров считается неверным
-    print_error("ОШИБКА: неверный набор параметров")
-    sys.exit(1)
+    if any(value is None for value in coefficients.values()):
+        raise ValueError("укажите все три коэффициента либо ни одного")
+    return coefficients
 
 
-def convert_to_int(a_str, b_str, c_str):
-    """Преобразование строковых коэффициентов в целые числа.
-    При ошибке преобразования завершает работу приложения с кодом 1."""
-    try:
-        a = int(a_str)
-        b = int(b_str)
-        c = int(c_str)
-    except ValueError:
-        print_error("ОШИБКА: коэффициент не является целым числом")
-        sys.exit(1)
-    return a, b, c
-
-
-def validate_range(a, b, c):
-    """Проверка коэффициентов на соответствие допустимому диапазону.
-    При выходе за диапазон завершает работу приложения с кодом 1."""
-    if abs(a) > MAX_VALUE or abs(b) > MAX_VALUE or abs(c) > MAX_VALUE:
-        print_error("ОШИБКА: значение вне допустимого диапазона")
-        sys.exit(1)
-
-
-def solve_linear(b, c):
-    """Решение уравнения B*x + C = 0."""
-    if b != 0:
-        print("Уравнение линейное")
-        x = -c / b
-        print(f"x = {x:.3f}")
-    else:
-        # B = 0: неизвестное отсутствует, записью уравнения это не является
-        print_error("ОШИБКА: это не уравнение, неизвестное отсутствует")
-        sys.exit(1)
-
-
-def solve_quadratic(a, b, c):
-    """Решение уравнения A*x^2 + B*x + C = 0 при A != 0."""
-    print("Уравнение квадратное")
-
-    d = b * b - 4 * a * c
-    print(f"D = {d}")
-
-    if d > 0:
-        x1 = (-b + math.sqrt(d)) / (2 * a)
-        x2 = (-b - math.sqrt(d)) / (2 * a)
-        print(f"x1 = {x1:.3f}")
-        print(f"x2 = {x2:.3f}")
-    elif d == 0:
-        x = -b / (2 * a)
-        print(f"x = {x:.3f}")
-    else:
+def print_solution(kind, discriminant, roots):
+    print(f"Уравнение {kind}")
+    if discriminant is not None:
+        print(f"Дискриминант: {discriminant}")
+    if not roots:
         print("Действительных корней нет")
-
-
-def main():
-    # 1. Разбор параметров командной строки, получение исходных данных
-    a_str, b_str, c_str = parse_arguments(sys.argv[1:])
-
-    # 2. Преобразование исходных данных в целые числа
-    a, b, c = convert_to_int(a_str, b_str, c_str)
-
-    # 3. Проверка значений на соответствие ограничениям
-    validate_range(a, b, c)
-
-    # 4. Решение уравнения и вывод результата
-    if a == 0:
-        solve_linear(b, c)
+    elif len(roots) == 1:
+        print(f"x = {roots[0]:.3f}")
     else:
-        solve_quadratic(a, b, c)
+        print(f"x1 = {roots[0]:.3f}")
+        print(f"x2 = {roots[1]:.3f}")
 
-    sys.exit(0)
+
+def handle_solve(args):
+    coefficients = get_coefficients(args)
+    equation.validate_coefficients(coefficients)
+    kind, discriminant, roots = equation.solve(
+        coefficients["A"], coefficients["B"], coefficients["C"]
+    )
+    print_solution(kind, discriminant, roots)
+    return 0
+
+
+def parse_numbers(source):
+    values = []
+    for line in source:
+        for word in line.split():
+            try:
+                value = float(word)
+            except ValueError:
+                raise ValueError(f"{word} не является числом") from None
+            values.append(value)
+    return values
+
+
+def read_numbers(path):
+    if path is None:
+        line = input("Введите числа через пробел: ")
+        return parse_numbers([line])
+     #  return parse_numbers(sys.stdin)
+    try:
+        with open(path, encoding="utf-8-sig") as handle:
+            return parse_numbers(handle)
+    except OSError:
+        raise ValueError("файл не открывается") from None
+
+
+def handle_stats(args):
+    values = read_numbers(args.input)
+    stats.validate_values(values)
+
+    for label, function, form in stats.REPORT:
+        value = function(values)
+        if value is None:
+            print(f"{label}: НЕ СУЩЕСТВУЕТ")
+        else:
+            print(f"{label}: {value:{form}}")
+    return 0
+
+
+def handle_series(args):
+    term, formula = series.FORMULAS[args.func]
+    if args.terms is not None:
+        series.validate_terms(args.terms)
+        total, count = series.sum_by_terms(term, args.terms)
+    else:
+        series.validate_eps(args.eps)
+        total, count = series.sum_by_eps(term, args.eps)
+
+    print(formula)
+    print(f"Слагаемых: {count}")
+    print(f"Сумма ряда: {total:.{series.DIGITS}f}")
+    return 0
+
+
+def handle_integrate(args):
+    function, formula, low, high, strict = integration.FUNCTIONS[args.func]
+    integration.validate_limits(args.start, args.stop, low, high, strict)
+    integration.validate_steps(args.steps)
+    value = integration.left_rectangles(function, args.start, args.stop, args.steps)
+
+    print(formula)
+    print(f"Значение интеграла: {value:.{integration.DIGITS}f}")
+    return 0
+
+
+
+HANDLERS = {
+    "solve": handle_solve,
+    "stats": handle_stats,
+    "series": handle_series,
+    "integrate": handle_integrate,
+}
+
+
+def main(argv):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command is None:
+        parser.print_help()
+        return 0
+
+    try:
+        return HANDLERS[args.command](args)
+    except (ValueError, OSError) as error:
+        print_error(f"ОШИБКА: {error}")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))
